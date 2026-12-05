@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speakrail · Coding agent</title>
+<link rel="stylesheet" href="static/agent.css">
+</head>
+<body>
+<div class="top-bar"></div>
+
+<header class="top">
+  <a class="chip back" href="../" title="the voice assistant">← Voice</a>
+  <a class="chip tab" href="./" target="_blank" title="this page in its own tab">↗</a>
+  <div class="brand">Speakrail<span class="dot"></span><span class="muted">Coding agent</span></div>
+  <div class="right">
+    <span id="state" class="pill">connecting</span>
+    <button id="stop" class="chip danger" disabled title="stop the running task (the agent keeps its session)">Stop</button>
+    <button id="clear" class="chip" title="a fresh agent: stops what runs, forgets this session and empties the feed (files stay)">Clear</button>
+  </div>
+</header>
+
+<div class="sub">
+  <span id="workspace" class="mono faint"></span>
+  <span id="now" class="mono"></span>
+</div>
+
+<main id="feed" class="feed" aria-live="polite">
+  <div id="thinking" class="thinking" hidden><span class="dots"><i></i><i></i><i></i></span>thinking<span id="since" class="since"></span></div>
+  <div id="empty" class="empty">
+    <div class="big">Nothing yet</div>
+    <div>Ask for something below, or say it to the voice assistant: the agent works in its workspace folder,
+      and everything it does shows up here.</div>
+  </div>
+</main>
+
+<footer class="composer">
+  <div id="err" class="err" hidden></div>
+  <form id="form">
+    <textarea id="text" rows="1" placeholder="Message the agent…  (a new task, or a follow-up while it works)" autocomplete="off"></textarea>
+    <button id="send" class="send" type="submit" disabled>Send</button>
+  </form>
+  <div class="hint">Enter sends, Shift+Enter starts a new line. Typed messages go straight to the agent; the voice assistant hears about them.</div>
+</footer>
+
+<script src="static/agent.js"></script>
+</body>
+</html>

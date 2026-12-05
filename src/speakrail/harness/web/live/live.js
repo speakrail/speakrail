@@ -38,6 +38,7 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener("resize", resize); resize();
+new ResizeObserver(resize).observe(canvas);            // the split view changes the canvas's width, not the window's
 
 function drawBlob(t) {
   const w = canvas.clientWidth, h = canvas.clientHeight, cx = w / 2, cy = h / 2;
@@ -162,15 +163,32 @@ function cardMemory(st) {
   if (cs.length) h += `<div class="sec">Counters</div><div class="kv">${cs.map(([k, v]) => `<span class="k">${esc(k)}</span><span class="v">${v}</span>`).join("")}</div>`;
   c.innerHTML = h;
 }
+// the coding agent (qwen brain's coding module): one pinned card with its task, what it is doing, a permission question, the outcome
+const AGENT_STATE = {working: "working", done: "done", stopped: "stopped", error: "stopped with an error", exited: "not running", idle: "idle"};
+function cardAgent(m) {
+  let c = $("agentcard");
+  if (!c) { c = document.createElement("div"); c.className = "card agent"; c.id = "agentcard"; cards.prepend(c); }
+  const t = m.elapsed_s >= 60 ? `${Math.floor(m.elapsed_s / 60)}m${String(m.elapsed_s % 60).padStart(2, "0")}s` : `${m.elapsed_s}s`;
+  let h = `<div class="head">${m.state === "working" ? '<span class="spin"></span>' : ""}Coding agent` +
+    `<span class="meta">${esc(AGENT_STATE[m.state] || m.state)} · ${t} · ${m.tools} tool calls · <a href="#" onclick="showSplit(true);return false">open</a></span></div>`;
+  if (m.task) h += `<div class="q">${esc(m.task.length > 160 ? m.task.slice(0, 159) + "…" : m.task)}</div>`;
+  if (m.asks) h += `<div class="asks">Asks permission: ${esc(m.asks)}</div>`;
+  const steps = (m.recent || []).slice(-5);
+  if (steps.length) h += `<ul class="steps">${steps.map((x, i) => `<li${i === steps.length - 1 && m.current ? ' class="now"' : ""}>${esc(x)}</li>`).join("")}</ul>`;
+  if (m.result) h += `<div class="res"><div class="s">${esc(m.result.length > 400 ? m.result.slice(0, 399) + "…" : m.result)}</div></div>`;
+  c.innerHTML = h;
+}
 function dropCard(turn) { const c = cardByTurn[turn]; if (!c) return; delete cardByTurn[turn]; c.classList.add("gone"); setTimeout(() => c.remove(), 450); }
 
 // ---------------------------------------------------------------- timings log (optional)
 function logTurn(m) {
   const f = (v) => (v == null ? "–" : v + " ms");
-  const line = document.createElement("div");
+  const log = $("log");
+  let line = log.querySelector(`[data-turn="${m.turn}"]`);   // a turn's numbers come again when its reply ends: one line per turn
+  if (!line) { line = document.createElement("div"); line.dataset.turn = m.turn; log.appendChild(line); }
   line.innerHTML = `<b>#${m.turn}</b> word end→ear ${f(m.word_end_to_ear)} · ttft ${f(m.llm_ttft)} · tts ${f(m.tts_ttfa)}` +
     (m.search ? ` · search ${f(m.search_ms)} (${m.search_n} res)` : "") + (m.cut ? ` · cut: ${m.cut}` : "");
-  const log = $("log"); log.appendChild(line); while (log.children.length > 6) log.firstChild.remove();
+  while (log.children.length > 6) log.firstChild.remove();
 }
 
 // ---------------------------------------------------------------- state & events
@@ -192,6 +210,8 @@ function onMessage(ev) {
     case "search": cardSearch(m); break;
     case "search_done": cardDone(m); break;
     case "tool": cardTool(m); break;
+    case "agent": cardAgent(m); codingOn(); break;
+    case "brain": if (m.coding) codingOn(); break;
     case "reply_end": botSpeaking = false; setState("listening"); userRaw = ""; fadeBotLater(6000); break;
     case "stop_audio": stopPlayback(); botSpeaking = false; setState("listening"); if (botRaw) showBot(botRaw, true); userRaw = ""; fadeBotLater(2500); break;
     case "turn": logTurn(m); break;
@@ -355,3 +375,38 @@ if (new URLSearchParams(location.search).get("demo") === "1") {
   showBot("One sec, looking that up, Right now, it is around sixty-five degrees and partly cloudy in Berlin. It feels like about sixty-six degrees with a light breeze.", false);
   let ph = 0; setInterval(() => { ph += 0.09; lvl.micTarget = Math.max(0, 0.45 * Math.sin(ph) + 0.2 * Math.sin(ph * 3.1)); lvl.head = 0.8; }, 40);
 }
+
+// ---------------------------------------------------------------- split view: the coding agent's page on the right
+const pane = $("agentPane"), divider = $("divider"), agentBtn = $("agentLink");
+function showSplit(open) {
+  if (open && !pane.firstChild) {                       // the frame loads once and stays: its socket keeps the feed
+    const f = document.createElement("iframe"); f.src = "agent/?embed=1"; f.title = "Coding agent"; pane.appendChild(f);
+  }
+  pane.hidden = divider.hidden = !open;
+  document.body.classList.toggle("split-open", open);
+  agentBtn.classList.toggle("on", open);
+  localStorage.setItem("speakrail.split", open ? "1" : "0");
+}
+function codingOn() {
+  if (!agentBtn.hidden) return;
+  agentBtn.hidden = false;
+  showSplit(localStorage.getItem("speakrail.split") !== "0");   // open by default once the coding module is there
+}
+agentBtn.onclick = () => showSplit(pane.hidden);
+const savedW = localStorage.getItem("speakrail.splitW");
+if (savedW) document.documentElement.style.setProperty("--agent-w", savedW);
+divider.onpointerdown = (e) => {
+  e.preventDefault(); divider.setPointerCapture(e.pointerId);
+  divider.classList.add("drag"); document.querySelector(".split").classList.add("dragging");
+  const move = (ev) => {
+    const w = Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - ev.clientX)) + "px";
+    document.documentElement.style.setProperty("--agent-w", w);
+  };
+  const up = () => {
+    divider.removeEventListener("pointermove", move); divider.removeEventListener("pointerup", up);
+    divider.classList.remove("drag"); document.querySelector(".split").classList.remove("dragging");
+    localStorage.setItem("speakrail.splitW", getComputedStyle(document.documentElement).getPropertyValue("--agent-w").trim());
+  };
+  divider.addEventListener("pointermove", move); divider.addEventListener("pointerup", up);
+};
+fetch("agent/info").then((r) => r.json()).then((j) => { if (j.coding) codingOn(); }).catch(() => {});

@@ -87,8 +87,38 @@ async def _realtime_feed(url, stop: asyncio.Event, lags: list):
         task.cancel()
 
 
+async def _llm_chat_speed(url):
+    """an engine behind OpenAI chat completions (the qwen brain): a one-token answer, as a decision is, and a streamed reply"""
+    msgs = [{"role": "system", "content": "You are a voice assistant. Answer with one word: Listen or Speak."}]
+    base = {"model": "qwen4-35b-a3b", "reasoning_effort": "none", "temperature": 0}
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=300)) as http:
+        ms = []
+        for k in range(9):
+            t0 = time.perf_counter()
+            async with http.post(url, json={**base, "max_tokens": 1, "messages": msgs + [{"role": "user", "content": f"Hello number {k}."}]}) as r:
+                await r.read()
+            if k:                                           # the first one reads the system prompt
+                ms.append((time.perf_counter() - t0) * 1000)
+        body = {**base, "max_tokens": 48, "stream": True, "stream_options": {"include_usage": True},
+                "messages": [{"role": "user", "content": "Count slowly from one to one hundred, in words."}]}
+        t0, first, n = time.perf_counter(), None, None
+        async with http.post(url, json=body) as r:
+            async for line in r.content:
+                if not line.startswith(b"data:") or line.strip() == b"data: [DONE]":
+                    continue
+                j = json.loads(line[5:])
+                if j.get("usage"):
+                    n = j["usage"].get("completion_tokens")
+                if first is None and j.get("choices"):
+                    first = time.perf_counter()
+        total = time.perf_counter() - (first or t0)
+    return statistics.median(ms), ((n - 1) / total if n and n > 1 and total > 0 else None)
+
+
 async def _llm_speed(url, lora="speakrail"):
-    decide = {"model": lora, "max_tokens": 1, "temperature": 0, "logprobs": 20, "return_tokens_as_token_ids": True, "allowed_token_ids": [106, 16, 17], "cache_salt": "bench"}
+    if url.endswith("/chat/completions"):
+        return await _llm_chat_speed(url)
+    decide ={"model": lora, "max_tokens": 1, "temperature": 0, "logprobs": 20, "return_tokens_as_token_ids": True, "allowed_token_ids": [106, 16, 17], "cache_salt": "bench"}
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as http:
         async with http.post(url, json={**decide, "prompt": PROMPT}) as r:
             await r.read()

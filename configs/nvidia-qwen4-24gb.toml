@@ -1,0 +1,75 @@
+# Qwen4-35B-A3B instead of the trained Gemma, by prompting alone, on one 24 GB NVIDIA GPU. Experimental: it runs only when asked for by name.
+#
+# The model is Unsloth's UD-Q4_K_XL GGUF (36 GB) on Strata (llm/strata-docker), which keeps the routed experts in RAM and the busiest
+# ones in a VRAM cache, so the 35B model shares the card with the recognizer. The brain is harness/qwen_session.py: Qwen is asked at the
+# end of the user's turn, over chat completions, and answers "Listen" or "Speak: ..."; barge-in is the harness's rule. None of the
+# trained brain's turn-taking (speculation, interrupts, interjections, notes) and no tools yet: this setup is for hearing how Qwen talks.
+#
+# What it needs from the machine besides the GPU: about 40 GB of RAM (measured, Strata holds 33.5 GB: the routed experts, 22 GB of its
+# own memory, and the n-gram table, 11 GB mapped from the model file) and a fast disk. The first start prepares the model for Strata
+# (about 2 minutes, 25 GB more on disk).
+name = "nvidia-qwen4-24gb"
+status = "experimental"
+description = "Qwen4-35B-A3B on Strata (experts in RAM), prompted to talk; Voxtral q4, Pocket on the CPU, on one 24 GB NVIDIA GPU"
+platform = "cuda"
+priority = 0
+memory_peak_gib = 22.8    # all processes, measured on the 4090 with a session open: 22.7 (audio.cpp with Voxtral q4 4.0, Strata 18.5, of
+                          # which its expert cache 13.9). The cache takes what is left, so on a bigger card Strata takes more
+disk_gib = 66.0           # the downloads 39 GB, and the prepared model 25 GB more after the first start
+
+[engines]
+asr = "asr/audiocpp-docker"
+tts = "tts/pocket-docker"
+llm = "llm/strata-docker"
+
+[harness]
+brain = "qwen"
+voice = "jane"            # one of Pocket's built-in voices
+turn_k = 1                # all_ant80 was benchmarked at K=1
+spec = false              # the qwen brain is append-only: no forked contexts
+ant4 = ""
+peek_frames = 10
+notes = false
+interject = false
+reply_temp = 0.7          # Qwen's card: non-thinking 0.7 / 0.8 / 20
+reply_top_p = 0.8
+reply_top_k = 20
+
+[params."asr/audiocpp-docker"]
+gguf_file = "voxtral-mini-4b-realtime-2602-q4_k.gguf"   # q4_k: 1.9 GB less VRAM than q8_0, left to Strata's expert cache
+
+[params."llm/strata-docker"]
+expert_cache = "auto"     # what the card has left after the recognizer, less vram_reserve_mib
+vram_reserve_mib = "1536" # a session grows the recognizer by about 0.35 GB
+max_context = "65536"
+pool_workers = "11"       # CPU threads for expert cache misses; the rest stay with Pocket (4 threads) and the recognizer. Tuned on a 16-core / 32-thread CPU
+
+[run]
+phrase_cache = true
+
+[[download]]
+repo = "speakrail/speakrail-voxtral-realtime-2602-turnhead-2611"    # the all_ant80 head
+revision = "f0cfe64e4941c95d3cac650bd7773ea0f75b284c"
+include = ["turn_head.vxth", "turn_head.vxth.json"]
+to = "turn_head"
+
+[[download]]
+repo = "audio-cpp/audio.cpp-gguf"
+revision = "fd2fe4c3195bc410f8b817bf7c7519fd822686fb"
+from = "Voxtral-Mini-4B-Realtime-2602-GGUF"
+include = ["voxtral-mini-4b-realtime-2602-q4_k.gguf"]
+to = "voxtral"
+
+[[download]]
+repo = "audio-cpp/audio.cpp-gguf"
+revision = "661a224e9d9adbd49c01626f85e426f5f425d771"               # the model file has changed since; this is the one measured
+from = "PocketTTS-GGUF/english"
+include = ["pocket-tts-english-q8_0.gguf", "embeddings/jane.safetensors"]
+to = "pocket/english"
+
+[[download]]
+repo = "unsloth/Qwen4-35B-A3B-GGUF"
+revision = "85a51187d937d87d799be9a10fa30732ee31432c"
+from = "UD-Q4_K_XL"
+include = ["Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"]
+to = "qwen4/UD-Q4_K_XL"

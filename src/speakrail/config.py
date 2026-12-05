@@ -41,6 +41,10 @@ class Config:
     host_url: str = ""               # the host's control port; set by `speakrail run` for the harness it starts
     no_color: bool = False           # the terminal stays plain; on for any NO_COLOR, as https://no-color.org asks
     # assistant
+    brain: str = "speakrail"         # speakrail: the trained turn-taking LLM (session.py) | qwen: Qwen4 prompted over chat completions (qwen_session.py)
+    coding: bool = False             # qwen brain: the coding module, a Qwen Code agent working in coding_dir (qwen_code_tool.py)
+    coding_dir: str = ""             # the agent's workspace, the only folder it can touch; "" = <home>/workspace
+    coding_image: str = "speakrail/qwen-code:0.29.4"   # engines/agent/qwen-code
     persona: str = "nova"
     voice: str = ""
     home_city: str = "London"
@@ -86,7 +90,7 @@ def _off_if_0(v: str) -> bool:
 
 
 # Tuned together with the turn head or the checkpoint, so they belong to a config, and no environment variable or flag reaches them.
-TUNED = {"turn_k", "peek_frames", "tool_hold_ms", "decision_bias", "reply_temp", "reply_top_p", "reply_top_k"}
+TUNED = {"brain", "coding", "coding_image", "turn_k", "peek_frames", "tool_hold_ms", "decision_bias", "reply_temp", "reply_top_p", "reply_top_k"}
 
 # field -> (environment variable, parser). Names and meanings are the ones the project has always used.
 ENV = {
@@ -95,7 +99,7 @@ ENV = {
     "home": ("SPEAKRAIL_HOME", str), "models_dir": ("MODELS_DIR", str), "engines_path": ("SPEAKRAIL_ENGINES_PATH", str),
     "tokenizer_dir": ("SPEAKRAIL_TOKENIZER_DIR", str), "phrase_cache_dir": ("PHRASE_CACHE_DIR", str), "sessions_dir": ("SESSIONS_DIR", str),
     "ui_host": ("UI_HOST", str), "ui_port": ("UI_PORT", int), "idle_offload_min": ("IDLE_OFFLOAD_MIN", float), "host_url": ("SPEAKRAIL_HOST_URL", str), "no_color": ("NO_COLOR", bool),
-    "persona": ("PERSONA", str), "voice": ("VOICE", str), "home_city": ("HOME_CITY", str), "home_timezone": ("HOME_TIMEZONE", str),
+    "coding_dir": ("CODING_DIR", str), "persona": ("PERSONA", str), "voice": ("VOICE", str), "home_city": ("HOME_CITY", str), "home_timezone": ("HOME_TIMEZONE", str),
     "silence_ms": ("SILENCE_MS", int), "turn_tau": ("TURN_TAU", float), "spec": ("SPEC", _on_if_1),
     "peek": ("PEEK", _off_if_0), "ant4": ("ANT4", str), "ant4_age_s": ("ANT4_AGE_S", float), "ant4_confirm_skip": ("ANT4_CONFIRM_SKIP", _on_if_1),
     "notes": ("NOTES", _on_if_1), "interject": ("INTERJECT", _off_if_0), "search": ("SEARCH", str),
