@@ -26,7 +26,7 @@ import requests
 
 from .config import CFG, REPO_ROOT
 from .hardware import detect, platform_module
-from .ui import say
+from .ui import error, say
 
 LICENSES = """Licenses
   Speakrail's code is Apache 2.0. The models keep their own licenses; NOTICE has the details.
@@ -62,10 +62,8 @@ def licenses(config) -> str:
 
 
 def memory_line(hw, config) -> str:
-    need = config.memory_peak_gib + hw.reserve_gib
-    kind = "GPU memory" if hw.memory_kind == "dedicated" else "memory"
-    fit = "" if need <= hw.memory_gib else f": more than the {hw.memory_gib:.0f} GB here, so it may not start"
-    return f"needs {need:.1f} GB of {kind} ({config.memory_peak_gib:.1f} at its peak, {hw.reserve_gib:.1f} kept free){fit}"
+    from .resolver import memory_use
+    return memory_use(config, hw)
 
 
 def pick_config(hw, opts, ask=tty_ask):
@@ -88,7 +86,7 @@ def pick_config(hw, opts, ask=tty_ask):
             if o is None:
                 say(f"Pick a number from 1 to {len(opts)}, not {answer!r}.")
                 continue
-        if not o.fits and not ask(f"{o.config.name} needs {o.need_gib:.1f} GB and this machine has {hw.memory_gib:.0f}. Install it anyway? [y/N]: ").lower().startswith("y"):
+        if not o.fits and not ask(f"{o.config.name} {memory_line(hw, o.config)}. It may not start. Install it anyway? [y/N]: ").lower().startswith("y"):
             continue
         return o
 
@@ -385,7 +383,7 @@ def main(a, ask=tty_ask) -> int:
                 name, force = picked.config.name, not picked.fits
         resolved, _, _ = setup(argparse.Namespace(config=name, set=None, param=None, force=force, use_installed=picked is None))
     except (ResolveError, ValueError) as e:
-        say(str(e))
+        error(str(e))
         return _cancel(home, a, 2)
     config = resolved.config
     builds = any("audiocpp_dir" in e.params for e in resolved.engines.values())
@@ -434,7 +432,7 @@ def main(a, ask=tty_ask) -> int:
         dropped = lifecycle.record(home, now)
         lifecycle.prune(dropped, [now, lifecycle.load_state(home)["previous"]])
     except (InstallError, EngineError, subprocess.CalledProcessError, OSError) as e:
-        say(f"{e}\nRun the installer again to carry on from here.")
+        error(f"{e}\nRun the installer again to carry on from here.")
         return 1
     except KeyboardInterrupt:
         say("\nStopped. Run the installer again to carry on from here.")

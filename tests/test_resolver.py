@@ -36,11 +36,11 @@ TABLE = [
     ("M5 Max 128 GB", mac(128, "Apple M5 Max"), "mac-e4b", None),
     ("M4 Pro 18 GB", mac(18), "mac-e4b", None),
     ("M4 16 GB", mac(16, "Apple M4"), "mac-e4b", None),
-    ("M2 8 GB", mac(8, "Apple M2"), None, "needs 14.7 GB"),
+    ("M2 8 GB", mac(8, "Apple M2"), None, "more than the 8 GB here"),
     ("RTX 4090, as nvidia-smi reports it", nvidia(23.99), "nvidia-12b-24gb", None),
     ("RTX 5090", nvidia(32, "NVIDIA GeForce RTX 5090"), "nvidia-12b-24gb", None),
     ("RTX 4080, as nvidia-smi reports it", nvidia(15.99, "NVIDIA GeForce RTX 4080"), "nvidia-e4b-16gb", None),
-    ("RTX 3060 12 GB", nvidia(12, "NVIDIA GeForce RTX 3060"), None, "needs 14.8 GB"),
+    ("RTX 3060 12 GB", nvidia(12, "NVIDIA GeForce RTX 3060"), None, "more than the 12 GB here"),
     ("unknown vendor", Hardware("rocm", "Radeon", 24, 24, "dedicated", 1.0, 200), None, "needs platform apple"),
 ]
 
@@ -84,6 +84,30 @@ def test_experimental_only_by_name():
     assert run(nvidia(), pinned="stub").config.name == "stub"          # platform "any"
 
 
+def test_memory_is_said_as_used_and_left():
+    from speakrail.resolver import memory_use
+    c = CONFIGS["mac-e4b"]
+    assert memory_use(c, mac(24)) == "needs up to 10.7 GB of your 24 GB of memory, leaving 13.3 GB free"
+    assert "leaving 3.3 GB free, too little" in memory_use(c, mac(14)), "fits in memory, but not with macOS beside it"
+    assert memory_use(c, mac(8)) == "needs up to 10.7 GB of memory, more than the 8 GB here"
+    assert "GPU memory" in memory_use(CONFIGS["nvidia-12b-24gb"], nvidia(23.99))
+
+
+def test_fidelity_table_is_checked():
+    import tempfile
+    base = 'name="x"\nstatus="experimental"\nplatform="cuda"\nmemory_peak_gib=1\n[engines]\nasr="a"\ntts="t"\nllm="l"\n'
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d, "x.toml")
+        f.write_text(base + '[fidelity]\nreference="nvidia-12b-24gb"\nagree=0.9\n')
+        assert load_config(f).fidelity == {"reference": "nvidia-12b-24gb", "agree": 0.9}
+        for bad in ('[fidelity]\nreference=12\n', '[fidelity]\nagree=1.5\n', '[fidelity]\nthreshold=0.9\n'):
+            f.write_text(base + bad)
+            try:
+                load_config(f); raise AssertionError("accepted " + bad)
+            except ConfigError:
+                pass
+
+
 def test_highctx_only_by_name():
     assert run(nvidia(23.99)).config.name == "nvidia-12b-24gb", "auto mode keeps Breeze on 24 GB"
     r = run(nvidia(23.99), pinned="nvidia-12b-24gb-highctx")
@@ -97,6 +121,8 @@ def test_the_list_to_pick_from():
     assert names(nvidia(23.99)) == [("nvidia-12b-24gb", True, True), ("nvidia-e4b-16gb", True, False), ("nvidia-12b-24gb-highctx", True, False), ("nvidia-qwen4-24gb", True, False), ("nvidia-qwen4-24gb-coder", True, False)], names(nvidia(23.99))
     assert names(nvidia(15.99)) == [("nvidia-e4b-16gb", True, True), ("nvidia-12b-24gb", False, False), ("nvidia-12b-24gb-highctx", False, False), ("nvidia-qwen4-24gb", False, False), ("nvidia-qwen4-24gb-coder", False, False)], "the ones that don't fit are still offered, last"
     assert not any(r for _, _, r in names(nvidia(12))), "nothing to recommend on 12 GB, and still a list"
+    assert names(nvidia(12))[0] == ("nvidia-e4b-12gb", True, False), "on 12 GB the experimental 12 GB setup fits and is offered first, but isn't recommended"
+    assert not any(r for _, _, r in names(nvidia(10))), "nothing to recommend on 10 GB, and still a list"
     assert [n for n, _, _ in names(mac())] == ["mac-e4b"], "the stub, for any platform, is for tests"
 
 
@@ -260,7 +286,7 @@ def test_set_parsing():
 
 def test_explain_says_why():
     text = explain(run(mac()))
-    for part in ("mac-e4b", "best tested config", "Apple M4 Pro", "Tested on", "10.7 GB peak", "asr/audiocpp", "speculation", "from the config", "stub: experimental"):
+    for part in ("mac-e4b", "best tested config", "Apple M4 Pro", "Tested on", "needs up to 10.7 GB of your 24 GB", "asr/audiocpp", "speculation", "from the config", "stub: experimental"):
         assert part in text, (part, text)
 
 

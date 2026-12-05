@@ -4,6 +4,9 @@ One file per setup: which engines run, and which features they start with. Auto 
 
     speakrail config            what auto mode would choose here, and why
     speakrail config list       every config, and whether it fits this machine
+    speakrail verify            start a config, play the test tapes through it, and write a report
+
+[Adding a config](../docs/adding-a-config.md) walks through writing one, verifying it, and getting it marked tested.
 
 Replies are greedy and decisions have no bias unless a config says otherwise. These belong to the checkpoint, so a config that uses one benchmarked with them sets them in `[harness]`; no environment variable or `--set` reaches them:
 
@@ -20,3 +23,4 @@ Replies are greedy and decisions have no bias unless a config says otherwise. Th
 | `nvidia-12b-24gb-highctx` (experimental) | NVIDIA, 24 GB and up | 12B with a 128k context, Voxtral q8, Pocket on the CPU: a worse voice for eight times the context | 22.7 GB | 576/1463 ms (2 recordings) |
 | `nvidia-qwen4-24gb` (experimental) | NVIDIA, 24 GB and up, about 40 GB of RAM | Qwen4-35B-A3B prompted to talk (no training, no tools), on Strata; Voxtral q4, Pocket on the CPU | 22.7 GB | 700 ms p50 (1 recording) |
 | `nvidia-qwen4-24gb-coder` (experimental) | the same | the same, with the coding module: a Qwen Code agent in a workspace folder | 22.7 GB | 562 ms p50 (a scripted session) |
+| `nvidia-e4b-12gb` (experimental) | NVIDIA, 12 GB and up | E4B with its per-layer embeddings in host memory and a 48k context, Voxtral q4, Pocket on the CPU | 10.6 GB | 650/1170 ms (verify; vLLM held to a 12 GB card's share on a 4090) |

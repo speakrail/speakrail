@@ -51,6 +51,7 @@ class SetupConfig:
     path: Path | None = None
     downloads: tuple = ()
     patches: tuple = ()
+    fidelity: dict = field(default_factory=dict)     # [fidelity]: reference = <name in verify/fidelity>, agree = the share of decisions that must match
 
 
 @dataclass
@@ -80,7 +81,7 @@ def load_config(path: Path) -> SetupConfig:
         raw = tomllib.loads(Path(path).read_text())
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{where}: {e}") from e
-    known = {"name", "status", "description", "platform", "priority", "memory_peak_gib", "disk_gib", "engines", "harness", "params", "run", "evidence", "download", "patch"}
+    known = {"name", "status", "description", "platform", "priority", "memory_peak_gib", "disk_gib", "engines", "harness", "params", "run", "evidence", "download", "patch", "fidelity"}
     if extra := set(raw) - known:
         raise ConfigError(f"{where}: unknown keys {sorted(extra)}")
     for key in ("name", "status", "platform", "memory_peak_gib", "engines"):
@@ -100,6 +101,13 @@ def load_config(path: Path) -> SetupConfig:
     for d in raw.get("patch", []):
         if set(d) != {"weights", "rows", "sha256"}:
             raise ConfigError(f"{where}: a [[patch]] needs exactly weights, rows and sha256")
+    fid = raw.get("fidelity", {})
+    if extra := set(fid) - {"reference", "agree"}:
+        raise ConfigError(f"{where}: [fidelity] has unknown keys {sorted(extra)}; it takes reference and agree")
+    if "reference" in fid and not isinstance(fid["reference"], str):
+        raise ConfigError(f"{where}: [fidelity] reference is the name of a file in verify/fidelity, like \"nvidia-12b-24gb\"")
+    if "agree" in fid and not (isinstance(fid["agree"], (int, float)) and 0.5 <= fid["agree"] <= 1.0):
+        raise ConfigError(f"{where}: [fidelity] agree is the share of decisions that must match, between 0.5 and 1.0")
     harness = raw.get("harness", {})
     for key, value in harness.items():
         if key not in HARNESS_FIELDS:
@@ -110,7 +118,8 @@ def load_config(path: Path) -> SetupConfig:
     return SetupConfig(name=raw["name"], status=raw["status"], description=raw.get("description", ""), platform=raw["platform"], priority=int(raw.get("priority", 0)),
                        memory_peak_gib=float(raw["memory_peak_gib"]), disk_gib=float(raw.get("disk_gib", 0)), engines=dict(raw["engines"]), harness=dict(harness),
                        params={k: dict(v) for k, v in raw.get("params", {}).items()}, phrase_cache=bool(raw.get("run", {}).get("phrase_cache", True)),
-                       evidence=dict(raw.get("evidence", {})), path=Path(path), downloads=tuple(raw.get("download", [])), patches=tuple(raw.get("patch", [])))
+                       evidence=dict(raw.get("evidence", {})), path=Path(path), downloads=tuple(raw.get("download", [])), patches=tuple(raw.get("patch", [])),
+                       fidelity=dict(fid))
 
 
 def _check_type(key, value, where):
@@ -172,11 +181,20 @@ def _unusable(c: SetupConfig, hw: Hardware, engines: dict) -> str | None:
     return None
 
 
+def memory_use(c: SetupConfig, hw: Hardware) -> str:
+    """the most memory the config uses, out of this machine's, and what that leaves for everything else. It fits when what's left
+    is at least the platform's reserve (macOS and its apps share a Mac's memory; a GPU may also drive a display)."""
+    kind = "GPU memory" if hw.memory_kind == "dedicated" else "memory"
+    peak, total = c.memory_peak_gib, hw.memory_gib
+    left = total - peak
+    if left < 0:
+        return f"needs up to {peak:.1f} GB of {kind}, more than the {total:.0f} GB here"
+    text = f"needs up to {peak:.1f} GB of your {total:.0f} GB of {kind}, leaving {left:.1f} GB free"
+    return text + (f", too little for everything else on this machine (it should leave {hw.reserve_gib:.0f} GB)" if left < hw.reserve_gib else "")
+
+
 def _too_big(c: SetupConfig, hw: Hardware) -> str | None:
-    need = c.memory_peak_gib + hw.reserve_gib
-    if need > hw.memory_gib:
-        return f"needs {need:.1f} GB ({c.memory_peak_gib:.1f} peak + {hw.reserve_gib:.1f} kept free), this machine has {hw.memory_gib:.0f}"
-    return None
+    return memory_use(c, hw) if c.memory_peak_gib + hw.reserve_gib > hw.memory_gib else None
 
 
 def choose(configs: dict, hw: Hardware, engines: dict, pinned: str | None = None, force: bool = False) -> tuple[SetupConfig, str, list]:
@@ -317,8 +335,7 @@ def explain(r: Resolved) -> str:
     if c.evidence:
         ev = c.evidence
         out.append(f"          Tested on {ev.get('machine', '?')}, {ev.get('date', '?')}" + (f": last word to ear {ev['last_word_to_ear_ms']} ms" if ev.get("last_word_to_ear_ms") else ""))
-    fit = c.memory_peak_gib + hw.reserve_gib
-    out.append(f"Memory    {c.memory_peak_gib:.1f} GB peak + {hw.reserve_gib:.1f} GB kept free = {fit:.1f} of {hw.memory_gib:.0f} GB")
+    out.append(f"Memory    {memory_use(c, hw)}")
     out.append("Engines   " + ", ".join(f"{e.id}" for e in r.engines.values()))
     idle = idle_minutes(hw)
     out.append(f"Idle      {f'engines unload after {idle:g} min with no session, the next session loads them again' if idle else 'engines stay loaded'}")

@@ -1,9 +1,9 @@
 # Speakrail
 
-A full-duplex voice assistant that runs on one NVIDIA GPU with 16 GB or more, or on an Apple Silicon Mac.
+A full-duplex voice assistant that runs on one NVIDIA GPU with 12 GB or more, or on an Apple Silicon Mac.
 
 ```bash
-curl -fsSL https://speakrail.com/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/speakrail/speakrail/main/install.sh | sh
 ```
 
 The installer checks the machine and lists the setups for it, with the memory each needs; the one it recommends is preselected, and any of them can be picked. Then it downloads what that setup needs. Then `speakrail start`, and open the page it shows you.
@@ -17,15 +17,15 @@ Speakrail listens while it talks. You can interrupt it, say "mm-hmm" without sto
 ```
 mic ─► Voxtral Mini 4B Realtime (audio.cpp) + turn-taking head ─► words + "is the user done?" every 80 ms
                                                                          │
-                       Gemma 4 12B + Speakrail LoRA ◄────────────────────┘
+              Gemma 4 12B or E4B + Speakrail LoRA ◄──────────────────────┘
                        one decision per event: speak / listen / interrupt / yield / interject
                                    │
                                    ▼
                        Breeze TTS 2 or Pocket TTS ─► speaker
 ```
 
-- **Turn-taking head:** a small head on Voxtral's hidden states tells, every 80 ms, whether you're speaking, finished, pausing mid-thought, or just backchanneling. [Model card](https://huggingface.co/speakrail/Voxtral-Mini-4B-Realtime-2602-TurnHead).
-- **Turn-taking LLM:** Gemma 4 12B with a LoRA that reads your words as they arrive and makes every turn-taking decision itself, in one token per event (~60 ms). [Model card](https://huggingface.co/speakrail/gemma-4-12B-it-qat-Speakrail).
+- **Turn-taking head:** a small head on Voxtral's hidden states tells, every 80 ms, whether you're speaking, finished, pausing mid-thought, or just backchanneling, and whether you're about to finish. [Weights](https://huggingface.co/speakrail/speakrail-voxtral-realtime-2602-turnhead-2611).
+- **Turn-taking LLM:** Gemma 4 with a LoRA that reads your words as they arrive and makes every turn-taking decision itself, in one token per event (~60 ms): the 12B on 24 GB GPUs ([model card](https://huggingface.co/speakrail/gemma-4-12B-it-qat-Speakrail)), E4B, which we call the 4B, on 16 GB GPUs and Macs ([model card](https://huggingface.co/speakrail/gemma-4-E4B-it-qat-Speakrail-181026)).
 - **Peek and speculation:** when the head thinks you're done, the recognizer's last words are drained early and the reply starts before the turn is confirmed, so the answer is ready the moment you stop.
 - **Listening notes:** while you talk, the base model takes notes on what you want, so long or corrected requests are answered correctly.
 - **Tools:** weather, timers, notes, lists, calculator, unit conversion, optional web search and an optional larger model for hard questions.
@@ -38,11 +38,11 @@ mic ─► Voxtral Mini 4B Realtime (audio.cpp) + turn-taking head ─► words 
 
 ### Conversational dynamics
 
-Pause handling, turn-taking, interruptions and backchannels, scored with the Artificial Analysis formula on Full-Duplex-Bench v1.0 and v1.5: 94.0, the top open-weights score.
+Pause handling, turn-taking, interruptions and backchannels, scored with the Artificial Analysis formula on Full-Duplex-Bench v1.0 and v1.5: 93.4 for the 12B, the top open-weights score, and 88.0 for the 4B.
 
 ![Conversational dynamics](docs/charts/aa_conversational_dynamics.png)
 
-Latency on real recorded conversations: the reply reaches your ear about 0.7-0.8 s after your last word (median).
+Latency on real recorded conversations, from your last word to the reply reaching your ear (median): 0.74 s on the 24 GB setup (6 recordings, 66 replies) and 0.54 s on the 16 GB setup (2 recordings, 12 replies), both on an RTX 4090. Every setup's numbers are in [configs/](configs/README.md).
 
 ## Prerequisites
 
@@ -59,6 +59,7 @@ The one-liner above is all you need; `install.sh --help` lists its options. Whic
 | `nvidia-12b-24gb`         | NVIDIA, 24 GB and up               | Breeze TTS 2 (non-commercial)                          | 16k tokens  |
 | `nvidia-e4b-16gb`         | NVIDIA, 16 GB and up               | Pocket TTS                                             | 128k tokens |
 | `nvidia-12b-24gb-highctx` | NVIDIA, 24 GB and up, by name only | Pocket TTS: a worse voice, for eight times the context | 128k tokens |
+| `nvidia-e4b-12gb`         | NVIDIA, 12 GB and up, by name only | Pocket TTS, with Voxtral q4                            | 48k tokens  |
 | `mac-e4b`                 | Apple Silicon, 16 GB and up        | Pocket TTS                                             | 16k tokens  |
 
 The setup picked at install is the one `speakrail start` runs; `speakrail start --config NAME` runs another one once, and `speakrail install` picks again. If the recommended one was picked, every start chooses again, so a new recommended setup comes with an update. `speakrail config` shows what it would run here and why. The first start measures the machine, a minute or two. `speakrail status`, `speakrail logs` and `speakrail stop` do what they say, and `speakrail doctor` checks the installation.
@@ -77,7 +78,7 @@ ssh -L 8080:localhost:8080 your-gpu-box
 
 **`speakrail start` stops right away:** `speakrail doctor` says what is missing, with the command that fixes it. `speakrail logs` shows the service's log, and `speakrail logs asr-audiocpp-docker` (or another engine) one engine's.
 
-**The UI doesn't open:** the port is probably taken by another program. Pick a free one: `UI_PORT=8085 speakrail start`.
+**A port is taken by another program:** Speakrail says which program, and the command that moves its part to a free port, for example `UI_PORT=8180 speakrail start` for the page, or `speakrail start --param asr/audiocpp:port_backend=8190` for an engine. Or close that program. `speakrail doctor` checks every port before you start.
 
 ## Updating and uninstalling
 
@@ -88,6 +89,20 @@ speakrail uninstall       # asks first; --keep-models leaves the models where th
 ```
 
 `speakrail status` says when a newer version is out; it asks GitHub at most once a day, and `SPEAKRAIL_UPDATE_CHECK=0` turns that off. `~/.speakrail/state.json` records what is installed: the commit of the code, the setup, and the repository and commit every model file came from. An update keeps the files and images the version before it used, so a rollback only downloads what the update replaced in place, and removes what neither of the two uses. It only ever removes files it downloaded itself.
+
+## Using it from your own app
+
+Speakrail serves OpenAI's GPT-Live protocol on a WebSocket, `ws://127.0.0.1:8080/v1/live/sessions`, with the token from `~/.speakrail/config/api_token`. [examples/gpt_live_client.py](examples/gpt_live_client.py) is a complete client in one file: it streams audio in, prints both sides of the conversation, answers a tool call of its own, and saves the reply. With Speakrail running:
+
+```bash
+python examples/gpt_live_client.py --wav question.wav --out answer.wav
+```
+
+Turn-taking is Speakrail's own, so there is no turn detection to configure. `src/speakrail/gateway/live.py` lists what the protocol supports so far.
+
+## Adding your own
+
+Engines and setups are files: [Adding an engine](docs/adding-an-engine.md) and [Adding a config](docs/adding-a-config.md) walk through both. `speakrail verify` starts a setup, plays five synthetic test conversations through it, and writes a report with this machine's details; `speakrail verify --quick` plays one, to check an install.
 
 ## Configuration
 
