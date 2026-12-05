@@ -8,7 +8,7 @@ from . import containers
 from .config import CFG
 from .contracts import REQUIRED
 from .manifest import ports_of, render, values_for
-from .resolver import ResolveError, explain
+from .resolver import ResolveError, explain, harness_images
 from .run import missing_voice, paths, setup
 from .supervisor import port_free, port_taken, ui_port_taken
 from .ui import say
@@ -57,6 +57,13 @@ def checks(args) -> list[tuple[str, str, str]]:
         for cap in REQUIRED.get(role, ()):
             if cap not in e.capabilities:
                 out.append((FAIL, f"{e.id}: doesn't provide {cap}", "This engine can't run with the harness"))
+    for image in harness_images(r):
+        if (why := containers.problem(gpu=False)):
+            out.append((FAIL, "coding agent: can't run its container", why))
+        elif not containers.image_present(image):
+            out.append((FAIL, f"coding agent: image {image} isn't on this machine", f"docker pull {image}"))
+        else:
+            out.append((OK, "coding agent: installed", ""))
     tok = r.harness.get("tokenizer_dir", CFG.tokenizer_dir)
     if not (Path(tok) / "tokenizer.json").exists():
         missing_models = True

@@ -33,6 +33,21 @@ Breeze TTS 2, by BreezeBlue (Resonia, Inc.). BreezeBlue Research and Non-Commerc
   https://huggingface.co/BreezeBlue/Breeze-TTS-2
   The weights and the audio they generate are for research and non-commercial use only; commercial use needs a separate license from BreezeBlue.
 
+Qwen4-35B-A3B, by the Qwen team (Alibaba Cloud). Apache License 2.0. Only in the qwen4 setups.
+  https://huggingface.co/Qwen/Qwen4-35B-A3B
+  Speakrail uses the UD-Q4_K_XL GGUF quantization published by Unsloth, also Apache 2.0.
+  https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF
+
+Software in the container images
+
+Strata, by Niko1221 and the Strata contributors. MIT License. Runs Qwen4 in the qwen4 setups; the image
+  speakrail/strata-server holds its release package and its LICENSE.
+  https://github.com/Niko1221/Strata
+
+Qwen Code, by the Qwen team. Apache License 2.0. The coding agent of the -coder setup, in the image speakrail/qwen-code,
+  with uv by Astral (Apache 2.0 or MIT).
+  https://github.com/QwenLM/qwen-code
+
 Other files
 
 The Kripa and Lilex fonts in the web UI: SIL Open Font License 1.1 (src/speakrail/harness/web/fonts/OFL.txt).

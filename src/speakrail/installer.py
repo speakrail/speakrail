@@ -33,6 +33,8 @@ LICENSES = """Licenses
   Voxtral and Gemma: Apache 2.0. Pocket TTS: CC-BY-4.0, by Kyutai.
   Pocket's terms prohibit illegal, harmful or deceptive use, including cloning a voice without explicit and lawful consent."""
 BREEZE_LICENSE = "  Breeze TTS 2: its weights and what they generate are for research and non-commercial use only."
+QWEN_LICENSE = "  Qwen4-35B-A3B: Apache 2.0, by the Qwen team. Strata, which runs it: MIT."
+CODING_LICENSE = "  Qwen Code, the coding agent: Apache 2.0."
 RC_MARK = "# added by the Speakrail installer"
 HUB = "https://huggingface.co"
 CHUNK = 64 << 20
@@ -58,7 +60,9 @@ class Choices:
 
 
 def licenses(config) -> str:
-    return LICENSES + ("\n" + BREEZE_LICENSE if "tts/breeze-docker" in config.engines.values() else "")
+    return (LICENSES + ("\n" + BREEZE_LICENSE if "tts/breeze-docker" in config.engines.values() else "")
+            + ("\n" + QWEN_LICENSE if "llm/strata-docker" in config.engines.values() else "")
+            + ("\n" + CODING_LICENSE if config.harness.get("coding") else ""))
 
 
 def memory_line(hw, config) -> str:
@@ -369,7 +373,8 @@ def add_to_path(rc: Path, bin_dir: Path) -> bool:
 def main(a, ask=tty_ask) -> int:
     from . import lifecycle
     from .manifest import discover
-    from .resolver import ResolveError, discover_configs, options
+    from . import containers
+    from .resolver import ResolveError, discover_configs, harness_images, options
     from .run import setup
     from .supervisor import EngineError, images as engine_images, install as install_env
     home = Path(CFG.home)
@@ -387,7 +392,8 @@ def main(a, ask=tty_ask) -> int:
         return _cancel(home, a, 2)
     config = resolved.config
     builds = any("audiocpp_dir" in e.params for e in resolved.engines.values())
-    images = sorted({i for e in resolved.engines.values() for i in engine_images(e, home, resolved.params.get(e.id))})
+    agent_images = harness_images(resolved)
+    images = sorted({i for e in resolved.engines.values() for i in engine_images(e, home, resolved.params.get(e.id))} | set(agent_images))
     choices = Choices(models=Path(a.models).expanduser().resolve() if a.models else Path(CFG.models_dir or home / "models"), modify_path=not a.no_modify_path)
     rc = rc_file(os.environ.get("SHELL", ""), Path.home())
     try:
@@ -413,6 +419,12 @@ def main(a, ask=tty_ask) -> int:
             elif e.in_containers:
                 say(f"\nGetting the container image for {e.id}...")
                 install_env(e, home, params=resolved.params.get(e.id))
+        for image in agent_images:
+            if (why := containers.problem(gpu=False)):
+                raise InstallError(f"The coding agent runs in a container: {why}")
+            if not containers.image_present(image):
+                say("\nGetting the container image for the coding agent...")
+                containers.pull(image)
         if builds:
             build_audiocpp(home, hw.platform)
         if missing(files, recorded):

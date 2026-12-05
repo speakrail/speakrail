@@ -64,7 +64,7 @@ The one-liner above is all you need; `install.sh --help` lists its options. Whic
 
 The setup picked at install is the one `speakrail start` runs; `speakrail start --config NAME` runs another one once, and `speakrail install` picks again. If the recommended one was picked, every start chooses again, so a new recommended setup comes with an update. `speakrail config` shows what it would run here and why. The first start measures the machine, a minute or two. `speakrail status`, `speakrail logs` and `speakrail stop` do what they say, and `speakrail doctor` checks the installation.
 
-The container images come from Docker Hub: [speakrail/audiocpp-server](https://hub.docker.com/r/speakrail/audiocpp-server) (speech recognition and Pocket), [speakrail/breeze-tts-server](https://hub.docker.com/r/speakrail/breeze-tts-server) and [speakrail/vllm-openai](https://hub.docker.com/r/speakrail/vllm-openai) (vLLM 0.26 with a patch for Gemma 4's per-layer embeddings). Their Dockerfiles are in [engines/](engines/README.md).
+The container images come from Docker Hub: [speakrail/audiocpp-server](https://hub.docker.com/r/speakrail/audiocpp-server) (speech recognition and Pocket), [speakrail/breeze-tts-server](https://hub.docker.com/r/speakrail/breeze-tts-server) and [speakrail/vllm-openai](https://hub.docker.com/r/speakrail/vllm-openai) (vLLM 0.26 with a patch for Gemma 4's per-layer embeddings), and for the qwen4 setups [speakrail/strata-server](https://hub.docker.com/r/speakrail/strata-server) (Strata's release package) and [speakrail/qwen-code](https://hub.docker.com/r/speakrail/qwen-code) (the coding agent). Their Dockerfiles are in [engines/](engines/README.md).
 
 Browsers allow the microphone only on `localhost` or over HTTPS. If Speakrail runs on another machine, use an SSH tunnel:
 
@@ -91,12 +91,14 @@ you ─► voice (Qwen4-35B-A3B) ──"On it."──► Qwen Code agent (same S
 - **The agent page:** `http://localhost:8080/agent/` shows what the agent does as it happens: its messages and thinking, every command with its output, and permission questions with Allow and Reject buttons. You can also type to it there. Stop interrupts the task, and Clear starts a fresh agent. The Agent button on the main page shows it next to the voice view.
 - **The prompt:** the assistant's instructions are in `src/speakrail/harness/data/qwen_prompt.txt`. They are read again at the start of every conversation, so an edit applies to the next one.
 
-To run it, build the two images, then start the setup by name. The first start downloads the model (36 GB) and prepares it for Strata (25 GB more, a few minutes):
+To install it, pick `nvidia-qwen4-24gb-coder` from the installer's list, or run `speakrail install --config nvidia-qwen4-24gb-coder` on an existing install.
+- The installer pulls the images `speakrail/strata-server` and `speakrail/qwen-code` from Docker Hub (their Dockerfiles are in [engines/](engines/README.md)) and downloads the model (36 GB).
+- The first start prepares the model for Strata, which needs 25 GB more disk and a few minutes.
+
+Then start it with the workspace you want the agent to work in:
 
 ```bash
-docker build -t speakrail/strata-server:0.2.26-cuda12 engines/llm/strata-docker
-docker build -t speakrail/qwen-code:0.29.4 engines/agent/qwen-code
-CODING_DIR=~/projects speakrail start --config nvidia-qwen4-24gb-coder
+CODING_DIR=~/projects speakrail start
 ```
 
 On an RTX 4090 with a Ryzen 9 5950X and 128 GB of RAM, everything together uses 23.1 GB of VRAM and about 52 GB of RAM: Strata keeps the model's experts in RAM and caches the busiest ones on the GPU.

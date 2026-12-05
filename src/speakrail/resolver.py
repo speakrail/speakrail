@@ -115,11 +115,22 @@ def load_config(path: Path) -> SetupConfig:
         if key in ENGINE_SET_FIELDS:
             raise ConfigError(f"{where}: {key} comes from the engines and the install, not from a config")
         _check_type(key, value, where)
+    if harness.get("coding") and harness.get("brain", Config().brain) != "qwen":
+        raise ConfigError(f"{where}: coding = true needs brain = \"qwen\": the coding agent runs on Qwen4 on Strata, and the trained Gemma brain can't hand it work")
     return SetupConfig(name=raw["name"], status=raw["status"], description=raw.get("description", ""), platform=raw["platform"], priority=int(raw.get("priority", 0)),
                        memory_peak_gib=float(raw["memory_peak_gib"]), disk_gib=float(raw.get("disk_gib", 0)), engines=dict(raw["engines"]), harness=dict(harness),
                        params={k: dict(v) for k, v in raw.get("params", {}).items()}, phrase_cache=bool(raw.get("run", {}).get("phrase_cache", True)),
                        evidence=dict(raw.get("evidence", {})), path=Path(path), downloads=tuple(raw.get("download", [])), patches=tuple(raw.get("patch", [])),
                        fidelity=dict(fid))
+
+
+def harness_images(r: Resolved) -> list[str]:
+    """the images the harness runs itself, next to the engines' own: the coding agent's, when the config turns the coding module on.
+    The installer pulls them, doctor and the start check for them."""
+    defaults = Config()
+    if r.harness.get("coding", defaults.coding):
+        return [r.harness.get("coding_image", defaults.coding_image)]
+    return []
 
 
 def _check_type(key, value, where):
