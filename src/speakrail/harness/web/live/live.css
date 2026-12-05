@@ -74,7 +74,7 @@ body{background:var(--color-bg);color:var(--color-fg);font-family:var(--font-san
 .panel .actions .chip.primary:hover{background:var(--brand-pink-hover)}
 
 /* ---- stage */
-main{flex:1;position:relative;min-height:0}
+main{flex:1;position:relative;min-height:0;min-width:0}
 #blob{position:absolute;inset:0;width:100%;height:100%;display:block}
 .center-ui{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:10px;z-index:3}
 .start{font:inherit;font-size:15px;font-weight:var(--weight-semibold);color:var(--on-pink);background:var(--brand-pink);border:0;border-radius:var(--radius-full);
@@ -86,12 +86,15 @@ main{flex:1;position:relative;min-height:0}
 .controls[hidden]{display:none}
 
 /* ---- subtitles */
-.subs{position:absolute;left:50%;bottom:6vh;transform:translateX(-50%);width:min(880px,92vw);text-align:center;z-index:3;pointer-events:none}
+main{container-type:size}                                  /* the subtitles size themselves to the voice pane, not the window */
+.subs{position:absolute;left:50%;bottom:6cqh;transform:translateX(-50%);width:min(880px,calc(100% - 48px));text-align:center;z-index:3;pointer-events:none}
 .sub{transition:opacity .35s var(--ease-out);opacity:0}
 .sub.show{opacity:1}
-.sub.user{font-size:15px;color:var(--color-fg-subtle);margin-bottom:10px;min-height:1.4em}
-.sub.bot{font-size:clamp(20px,2.6vw,30px);font-weight:var(--weight-medium);line-height:1.3;letter-spacing:-.01em;color:var(--color-fg);
-  text-shadow:0 2px 24px #000c;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sub.user{font-size:clamp(12px,1.8cqi,15px);color:var(--color-fg-subtle);margin-bottom:10px;min-height:1.4em;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* a long reply keeps its newest lines in view (four at most): older lines leave at the top */
+.sub.bot{font-size:clamp(16px,2.9cqi,28px);font-weight:var(--weight-medium);line-height:1.3;letter-spacing:-.01em;color:var(--color-fg);
+  text-shadow:0 2px 24px #000c;max-height:calc(1.3em * 4);overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
 .sub.bot.cut{color:var(--color-fg-faint)}
 
 /* ---- search cards (right side) */
@@ -118,9 +121,10 @@ main{flex:1;position:relative;min-height:0}
 .card.mem ul{margin:0;padding-left:16px;font-size:13px;color:var(--color-fg-body)}
 
 /* ---- optional timings log (bottom left) */
-.log{position:absolute;left:20px;bottom:20px;font-family:var(--font-mono);font-size:11.5px;color:var(--color-fg-subtle);font-variant-numeric:tabular-nums;z-index:3;
-  background:#1f1c1dcc;border:1px solid var(--color-border-subtle);border-radius:var(--radius-sm);padding:8px 10px;max-width:420px}
-.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log{position:absolute;left:16px;top:12px;font-family:var(--font-mono);font-size:10px;line-height:1.45;color:var(--color-fg-subtle);font-variant-numeric:tabular-nums;z-index:3;
+  background:#1f1c1dcc;border:1px solid var(--color-border-subtle);border-radius:var(--radius-sm);padding:6px 9px;max-width:min(460px,calc(100% - 32px))}
+.log div{white-space:normal;overflow-wrap:anywhere}
+.log div + div{margin-top:2px}
 .log b{color:var(--color-fg-muted);font-weight:var(--weight-medium)}
 
 @media (max-width:1100px){ .brand{display:none} }
@@ -129,3 +133,21 @@ main{flex:1;position:relative;min-height:0}
   .cards{right:12px;width:min(300px,80vw);top:auto;bottom:22vh}
   .subs{bottom:4vh}
 }
+
+/* the coding agent's card */
+.card.agent .asks{margin:6px 0;padding:6px 8px;border-radius:var(--radius-sm,6px);background:#3a2a10;color:#ffd58a;font-size:13px}
+.card.agent .steps{margin:6px 0 2px;padding-left:16px;font-size:12px;color:var(--color-fg-subtle);font-family:var(--font-mono,monospace)}
+.card.agent .steps li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.agent .steps li.now{color:var(--color-fg-body)}
+.card.agent .head a{color:var(--brand-pink);text-decoration:none;text-transform:none}
+
+/* split view: the voice on the left, the coding agent's page on the right (agent/?embed=1 in a frame) */
+.split{flex:1;display:flex;min-height:0}
+.divider{flex:none;width:6px;cursor:col-resize;background:var(--color-border-subtle);transition:background .12s}
+.divider:hover,.divider.drag{background:var(--brand-pink)}
+.agent-pane{flex:none;width:var(--agent-w,48vw);min-width:340px;max-width:75vw;display:flex;background:var(--color-bg)}
+.agent-pane iframe{flex:1;border:0;width:100%;height:100%;background:var(--color-bg)}
+.split.dragging iframe{pointer-events:none}
+.chip.on{color:var(--brand-pink);border-color:#f59eb966}
+body.split-open #agentcard{display:none}
+@media (max-width:900px){.split{flex-direction:column}.agent-pane{width:auto!important;max-width:none;min-width:0;height:55vh}.divider{display:none}}

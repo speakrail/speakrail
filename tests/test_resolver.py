@@ -94,8 +94,8 @@ def test_highctx_only_by_name():
 def test_the_list_to_pick_from():
     from speakrail.resolver import options
     names = lambda hw: [(o.config.name, o.fits, o.recommended) for o in options(CONFIGS, hw, ENGINES)]
-    assert names(nvidia(23.99)) == [("nvidia-12b-24gb", True, True), ("nvidia-e4b-16gb", True, False), ("nvidia-12b-24gb-highctx", True, False)], names(nvidia(23.99))
-    assert names(nvidia(15.99)) == [("nvidia-e4b-16gb", True, True), ("nvidia-12b-24gb", False, False), ("nvidia-12b-24gb-highctx", False, False)], "the ones that don't fit are still offered, last"
+    assert names(nvidia(23.99)) == [("nvidia-12b-24gb", True, True), ("nvidia-e4b-16gb", True, False), ("nvidia-12b-24gb-highctx", True, False), ("nvidia-qwen4-24gb", True, False), ("nvidia-qwen4-24gb-coder", True, False)], names(nvidia(23.99))
+    assert names(nvidia(15.99)) == [("nvidia-e4b-16gb", True, True), ("nvidia-12b-24gb", False, False), ("nvidia-12b-24gb-highctx", False, False), ("nvidia-qwen4-24gb", False, False), ("nvidia-qwen4-24gb-coder", False, False)], "the ones that don't fit are still offered, last"
     assert not any(r for _, _, r in names(nvidia(12))), "nothing to recommend on 12 GB, and still a list"
     assert [n for n, _, _ in names(mac())] == ["mac-e4b"], "the stub, for any platform, is for tests"
 

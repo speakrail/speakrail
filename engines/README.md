@@ -11,6 +11,7 @@ Each engine is a process the harness talks to over the local network, in `engine
 | `tts/pocket` | Pocket TTS on audio.cpp, on the CPU | Mac |
 | `tts/pocket-docker` | The same, on the CPU, from the ASR engine's image | Linux |
 | `tts/breeze-docker` | Breeze TTS 2 (non-commercial), from the image its Dockerfile builds | Linux, NVIDIA |
+| `llm/strata-docker` | Qwen4-35B-A3B (Unsloth GGUF) on [Strata](https://github.com/Niko1221/Strata), from the image its Dockerfile builds out of Strata's release package: the experts in RAM, a GPU expert cache. Spoken to with chat completions (the qwen brain) | Linux, NVIDIA |
 | `llm/stub`, `asr/stub`, `tts/stub` | No model and no GPU: for tests, and templates to copy | Mac, Linux |
 
 `audiocpp.toml` pins the audio.cpp commit and build flags behind `asr/audiocpp` and `tts/pocket`. The ASR Dockerfile pins the same commit.
@@ -20,3 +21,5 @@ A process in a manifest with `image` runs in a container on the host network (`s
     python -m speakrail engine list
     python -m speakrail engine install asr/audiocpp
     python -m speakrail engine test asr/audiocpp
+
+`agent/qwen-code` is not an engine: it is the image of the qwen brain's coding agent (Qwen Code), which the harness starts per voice session when a config turns `coding` on. Build it with `docker build -t speakrail/qwen-code:0.29.4 engines/agent/qwen-code`.

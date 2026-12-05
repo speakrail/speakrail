@@ -1,0 +1,42 @@
+# Qwen4-35B-A3B on Strata (github.com/Niko1221/Strata), from the image the Dockerfile here builds: Strata's release package and its
+# OpenAI server, nothing compiled. Strata keeps the routed experts in RAM and caches the busiest ones on the GPU (expert_cache), so a
+# 35B model runs on a 24 GB card next to the recognizer. The model is Unsloth's UD-Q4_K_XL GGUF; on the first start start.sh
+# prepares it the way Strata's own setup does (the 40-layer trunk view, the pack, a uniform expert profile) into work_dir, a few
+# minutes, and later starts reuse it.
+#
+# The harness speaks to it with OpenAI chat completions (the qwen brain: decisions forced with logit_bias, replies streamed), not
+# with the token-id completions of the Gemma brain, so the vLLM engines' checks (token ids, adapters) don't apply to it.
+contract = 1
+role = "llm"
+name = "strata-docker"
+description = "Qwen4-35B-A3B (Unsloth UD-Q4_K_XL) on Strata, the experts in RAM with a GPU cache, on an NVIDIA GPU"
+capabilities = ["chat", "cancel", "prefix_cache", "sampling"]
+platforms = ["linux"]
+url = "http://127.0.0.1:${port_main}/v1/chat/completions"
+startup_timeout_s = 1500          # the first start prepares the model (about 2 minutes here) before the engine loads (about 2)
+needs = ["${models}/${model_dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf", "${models}/${model_dir}/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"]
+
+[ports]
+main = 8000
+
+[params]
+image = "speakrail/strata-server:0.2.26-cuda12"
+model_dir = "qwen4/UD-Q4_K_XL"    # the two shards, read only
+work_dir = "qwen4/strata"         # written by the engine: trunk view (24 GB), pack (0.8 GB), profile, run config, engine log
+expert_cache = "auto"             # MiB of VRAM for experts, or auto: what the card has left less vram_reserve_mib. The LLM starts last
+vram_reserve_mib = "1024"
+max_context = "65536"
+kv = "int8"                       # half the K/V of fp16 for a KL of 0.007 (Strata's measurement on this model)
+kv_resident = ""
+pool_workers = ""                 # CPU threads for cache misses; empty: Strata's choice
+parallel = "0"                    # one request at a time: the talker alone needs no batch slots
+extra_args = ""
+
+[[process]]
+name = "server"
+image = "${image}"
+gpu = true
+mounts = ["${models}/${model_dir}:/models:ro", "${models}/${work_dir}:/work"]
+docker_args = ["--ipc=host", "--ulimit", "memlock=-1:-1"]
+env = { PORT = "${port_main}", EXPERT_CACHE = "${expert_cache}", VRAM_RESERVE_MIB = "${vram_reserve_mib}", MAX_CONTEXT = "${max_context}", KV = "${kv}", KV_RESIDENT = "${kv_resident}", POOL_WORKERS = "${pool_workers}", PARALLEL = "${parallel}", EXTRA_ARGS = "${extra_args}" }
+health = "http://127.0.0.1:${port_main}/health"
