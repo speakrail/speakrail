@@ -21,6 +21,6 @@ Replies are greedy and decisions have no bias unless a config says otherwise. Th
 | `nvidia-12b-24gb` | NVIDIA, 24 GB and up | 12B, Voxtral q8, Breeze (non-commercial) | 22.9 GB | 736/1327 ms |
 | `nvidia-e4b-16gb` | NVIDIA, 16 GB and up | E4B with its per-layer embeddings in host memory and a 128k context, Voxtral q8, Pocket on the CPU | 13.8 GB | 537/1130 ms |
 | `nvidia-12b-24gb-highctx` (experimental) | NVIDIA, 24 GB and up | 12B with a 128k context, Voxtral q8, Pocket on the CPU: a worse voice for eight times the context | 22.7 GB | 576/1463 ms (2 recordings) |
-| `nvidia-qwen4-24gb` (experimental) | NVIDIA, 24 GB and up, about 40 GB of RAM | Qwen4-35B-A3B prompted to talk (no training, no tools), on Strata; Voxtral q4, Pocket on the CPU | 22.7 GB | 700 ms p50 (1 recording) |
-| `nvidia-qwen4-24gb-coder` (experimental) | the same | the same, with the coding module: a Qwen Code agent in a workspace folder | 22.7 GB | 562 ms p50 (a scripted session) |
+| `nvidia-qwen4-24gb` (experimental) | NVIDIA, 24 GB and up, about 40 GB of RAM | Qwen4-35B-A3B prompted to talk (no training), with the tools and web search, on Strata; Voxtral q4, Pocket on the CPU | 22.7 GB | 700 ms p50 (1 recording) |
+| `nvidia-qwen4-24gb-coder` (experimental) | NVIDIA, 24 GB and up, about 52 GB of RAM | the same, with the coding module: a Qwen Code agent in a workspace folder, 256K context (see the [README](../README.md#coding-agent-experimental)) | 23.1 GB | 756/1482 ms (211 turns of live use) |
 | `nvidia-e4b-12gb` (experimental) | NVIDIA, 12 GB and up | E4B with its per-layer embeddings in host memory and a 48k context, Voxtral q4, Pocket on the CPU | 10.6 GB | 650/1170 ms (verify; vLLM held to a 12 GB card's share on a 4090) |

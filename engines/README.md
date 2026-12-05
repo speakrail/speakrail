@@ -22,4 +22,4 @@ A process in a manifest with `image` runs in a container on the host network (`s
     python -m speakrail engine install asr/audiocpp
     python -m speakrail engine test asr/audiocpp
 
-`agent/qwen-code` is not an engine: it is the image of the qwen brain's coding agent (Qwen Code), which the harness starts per voice session when a config turns `coding` on. Build it with `docker build -t speakrail/qwen-code:0.29.4 engines/agent/qwen-code`.
+`agent/qwen-code` is not an engine: it is the image of the qwen brain's coding agent (Qwen Code), which the harness starts once, shared by every voice session and the agent page, when a config turns `coding` on. Build it with `docker build -t speakrail/qwen-code:0.29.4 engines/agent/qwen-code`.
