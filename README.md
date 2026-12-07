@@ -46,7 +46,7 @@ Latency on real recorded conversations, from your last word to the reply reachin
 
 ## Prerequisites
 
-- **NVIDIA:** an x86_64 Linux machine, or Windows with WSL2, with a 16 GB or larger NVIDIA GPU and a recent driver; Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). The engines run in containers, so nothing is compiled. WSL2 hasn't been tested yet.
+- **NVIDIA:** an x86_64 Linux machine, or Windows with WSL2, with a 12 GB or larger NVIDIA GPU and a recent driver; Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). The engines run in containers, so nothing is compiled. WSL2 hasn't been tested yet.
 - **Mac:** Apple Silicon with 16 GB or more, and Apple's Command Line Tools (`xcode-select --install`).
 - Disk: 15-25 GB of models, and on NVIDIA about 35-50 GB of container images.
 
