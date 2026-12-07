@@ -1,6 +1,6 @@
 # Speakrail
 
-A full-duplex voice assistant that runs on one NVIDIA GPU with 12 GB or more, or on an Apple Silicon Mac.
+A full-duplex voice assistant that runs on one NVIDIA GPU with 12 GB or more, or on an Apple Silicon Mac. It is capable of running a coding agent in parallel, all local on a single GPU.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/speakrail/speakrail/main/install.sh | sh
@@ -8,7 +8,7 @@ curl -fsSL https://raw.githubusercontent.com/speakrail/speakrail/main/install.sh
 
 The installer checks the machine and lists the setups for it, with the memory each needs; the one it recommends is preselected, and any of them can be picked. Then it downloads what that setup needs. Then `speakrail start`, and open the page it shows you.
 
-https://github.com/user-attachments/assets/4d73f149-2d94-4bf6-b0a8-76be4b8a1840
+https://github.com/user-attachments/assets/e2f53474-5885-4780-9062-b517c4ba7cab
 
 Speakrail listens while it talks. You can interrupt it, say "mm-hmm" without stopping it, pause mid-sentence without being cut off, and ask it to count your reps while you keep talking.
 
