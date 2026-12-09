@@ -79,15 +79,18 @@ def brain_class():
     return MicroSession
 
 
-def make_live_session(send, tools=(), default_tools=False, instructions="", run_client_tool=None):
-    """a harness session for the public API: the client's tools, and ours only if it asks for them"""
+def make_live_session(send, tools=(), default_tools=False, instructions="", run_client_tool=None, async_tools=(), start_client_task=None,
+                      cancel_client_task=None):
+    """a harness session for the public API: the client's tools, and ours only if it asks for them. Client tools named in
+    async_tools run in the background: start_client_task hands a call to the client, whose result comes back later"""
     from dataclasses import replace
     MicroSession = brain_class()
     cfg = session_cfg({})
     if not default_tools:
         cfg = replace(cfg, search="off")
     mcfg = replace(micro_cfg({}, cfg), tools=default_tools, reset_tool=default_tools, search=default_tools, claude=False, frontier=default_tools and ARGS.frontier,
-                   client_tools=list(tools), client_tool_runner=run_client_tool, instructions=instructions)
+                   client_tools=list(tools), client_tool_runner=run_client_tool, instructions=instructions,
+                   client_async_tools=list(async_tools), client_task_starter=start_client_task, client_task_canceller=cancel_client_task)
     log_dir = os.path.join(ARGS.sessions_dir, f"session-{time.strftime('%Y%m%d-%H%M%S')}") if ARGS.sessions_dir else None
     return MicroSession(cfg, HUB, send, log_dir=log_dir, mcfg=mcfg)
 

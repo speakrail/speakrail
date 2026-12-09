@@ -391,6 +391,74 @@ async def test_a_function_call_and_its_result():
         assert not c.of("error"), c.of("error")
 
 
+@with_run("--param", "llm/stub:flags=tool_call=lookup_city")
+async def test_a_background_call_and_its_late_result():
+    async with Client() as c:
+        await c.start(speakrail={"async_tools": ["lookup_city"], "events": True}, delegation={"type": "responses", "responses": {"model": "x", "tools": [LOOKUP]}})
+        await c.speak(2.0)
+        speaking = asyncio.create_task(c.silence(14.0))
+        call = await c.until(_call_of)
+        item = call["event"]["item"]
+        assert item["name"] == "lookup_city" and json.loads(item["arguments"]) == {"city": "Rome"}, item
+        # the model has its task_id and talks on, with no result from us
+        await c.until(lambda x: x["type"] == "session.output_transcript.delta")
+        result = {"type": "function_call_output", "call_id": item["call_id"], "output": json.dumps({"found": "yes"})}
+        await c.send(type="response.item.create", item=result)
+        await c.send(type="response.item.create", item=result)
+        e = await c.until(lambda x: x["type"] == "error")
+        assert e["error"]["code"] == "duplicate_tool_output", e
+        c.events.remove(e)
+        await c.send(type="response.create")
+        done = await c.until(lambda x: x["type"] == "response.event" and x["event"]["type"] == "response.completed" and x["delegation_id"] == call["delegation_id"])
+        assert done["event"]["response"]["status"] == "completed", done
+        told = await c.until(lambda x: x["type"] == "speakrail.tool" and x.get("result", {}).get("found"))
+        assert told["result"] == {"found": "yes", "task_id": "v1"}, told
+        speaking.cancel()
+        assert not c.of("error"), c.of("error")
+
+
+@with_run()
+async def test_background_tools_are_declared_with_their_status_tools():
+    async with Client() as c:
+        await c.start(speakrail={"async_tools": ["lookup_city"]}, delegation={"type": "responses", "responses": {"model": "x", "tools": [LOOKUP]}})
+        await asyncio.sleep(0.5)
+        prompt = _stub_prompt()
+        assert "lookup_city" in prompt and "task_status" in prompt and "cancel_task" in prompt, prompt[:600]
+    for names in (["nope"], "lookup_city"):
+        async with Client() as c:
+            e = await c.start(speakrail={"async_tools": names}, delegation={"type": "responses", "responses": {"model": "x", "tools": [LOOKUP]}})
+            assert e["type"] == "error" and e["error"]["code"] == "invalid_parameter", e
+
+
+def test_client_tasks_finish_once_and_can_be_cancelled():
+    from speakrail.harness.session import ClientTasks
+    cancelled = []
+    t = ClientTasks(cancelled.append)
+    a, b = t.start("lookup_city", {}), t.start("lookup_city", {})
+    assert (a, b) == ("v1", "v2")
+    assert t.cancel(a) == {"ok": True} and cancelled == ["v1"]
+    assert t.finish(a, {"found": "yes"}) is None, "a cancelled task takes no result"
+    assert t.cancel(a) == {"error": "already done"} and t.cancel("v9") == {"error": "not found"}
+    assert t.finish(b, {"error": "no"})["status"] == "failed" and t.finish(b, {}) is None
+    assert [x["status"] for x in t.status_list()] == ["cancelled", "failed"]
+
+
+@with_run()
+async def test_the_client_can_interrupt_the_reply():
+    async with Client() as c:
+        await c.start(speakrail={"events": True})
+        await c.speak(2.0)
+        hearing = asyncio.create_task(c.silence(8.0))
+        await c.until(lambda x: x["type"] == "session.output_audio.delta")
+        await c.send(type="speakrail.interrupt")
+        await asyncio.sleep(0.3)                                      # what was already on its way
+        n = c.audio_bytes()
+        await asyncio.sleep(0.6)
+        assert c.audio_bytes() == n, "kept speaking after the interrupt"
+        hearing.cancel()
+        assert not c.of("error"), c.of("error")
+
+
 @with_run()
 async def test_extensions_only_when_asked_for():
     async with Client() as c:
