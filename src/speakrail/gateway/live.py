@@ -9,6 +9,12 @@ Extensions, opt in with session.speakrail = {...}:
   default_tools: true   our tools (weather, calculator, lists and so on) in the model's tool list, run here
   playback_ack: true    the client says when audio really starts playing, with {"type":"speakrail.played","utt":N,"delay_ms":M}
   events: true          harness events as speakrail.<type>; output audio then carries its `utt`
+  async_tools: [names]  function tools that run in the background, for work that takes longer than CLIENT_TOOL_TIMEOUT_S. The call
+                        reaches the client as any other (session.delegation.created, then the function_call in response.event), but
+                        the model gets a task_id at once and talks on; the client's function_call_output and response.create, sent
+                        whenever the work is done, reach the model as the task's result, which it then reports. task_status and
+                        cancel_task cover these tasks, and a cancelled one is announced as {"type":"speakrail.task_cancelled","call_id"}.
+  A client event of its own: {"type":"speakrail.interrupt"} stops the reply being spoken, as the page's Interrupt button does.
 
 The engines may have been unloaded while nobody was connected. session.start then loads them, with an info event (code "loading")
 in the meantime, and session.started once they're up. Send no audio before session.started.
@@ -119,6 +125,8 @@ class LiveSession:
         self.pending: dict[str, asyncio.Future] = {}
         self.results: dict[str, object] = {}
         self.deleg = None
+        self.tasks: dict[str, dict] = {}                # background calls (async_tools) by call_id: {task_id, delegation_id, response_id}
+        self.task_results: dict[str, dict] = {}
         self.new_reply = False
         self.said_any = False
 
@@ -213,11 +221,42 @@ class LiveSession:
         nested({"type": "response.completed", "response": {"id": resp_id, "status": "completed", "output": []}})
         return result
 
+    def start_client_task(self, name: str, args: dict, task_id: str) -> None:
+        """called by the harness for a background tool (async_tools): the call goes to the client, and nothing waits for it"""
+        call_id = "call_" + secrets.token_hex(8)
+        resp_id, deleg_id = "resp_" + secrets.token_hex(8), "item_" + secrets.token_hex(8)
+        self.tasks[call_id] = {"task_id": task_id, "delegation_id": deleg_id, "response_id": resp_id}
+        self.emit("session.delegation.created", offset_ms=self.now_ms(), delegation={"id": deleg_id, "target": "responses", "type": "delegation", "response_id": resp_id})
+        self.emit("response.event", delegation_id=deleg_id, event={"type": "response.created", "response": {"id": resp_id, "status": "in_progress", "output": []}})
+        self.emit("response.event", delegation_id=deleg_id, event={"type": "response.output_item.done", "output_index": 0, "sequence_number": 1,
+                  "item": {"type": "function_call", "id": "fc_" + call_id, "call_id": call_id, "name": name, "arguments": json.dumps(args), "status": "completed"}})
+
+    def cancel_client_task(self, task_id: str) -> None:
+        """the model cancelled a background task: the client hears of it, and its result, should one still come, is dropped"""
+        for call_id, t in list(self.tasks.items()):
+            if t["task_id"] == task_id:
+                self.tasks.pop(call_id)
+                self.task_results.pop(call_id, None)
+                self.emit("response.event", delegation_id=t["delegation_id"], event={"type": "response.completed", "response": {"id": t["response_id"], "status": "cancelled", "output": []}})
+                self.out.put_nowait({"type": "speakrail.task_cancelled", "call_id": call_id})
+
     def on_item_create(self, m: dict, eid) -> None:
         item = m.get("item") or {}
         if item.get("type") != "function_call_output":
             raise Rejected("unsupported_item", "only function_call_output items are supported", "item.type")
         call_id = item.get("call_id")
+        if call_id in self.tasks:
+            if call_id in self.task_results:
+                raise Rejected("duplicate_tool_output", f"{call_id} already has a result", "item.call_id")
+            output = item.get("output")
+            if not isinstance(output, str):
+                raise Rejected("invalid_tool_output", "output must be a string", "item.output")
+            try:
+                value = json.loads(output)
+            except ValueError:
+                value = output
+            self.task_results[call_id] = value if isinstance(value, dict) else {"result": value}
+            return
         if call_id not in self.pending:
             raise Rejected("unknown_call_id", f"no pending call {call_id!r}", "item.call_id")
         if call_id in self.results:
@@ -232,6 +271,13 @@ class LiveSession:
         self.results[call_id] = value if isinstance(value, dict) else {"result": value}
 
     def on_response_create(self) -> None:
+        done = [c for c in self.task_results if c in self.tasks]
+        for call_id in done:                            # background results go to the model as they come
+            t, value = self.tasks.pop(call_id), self.task_results.pop(call_id)
+            self.sess.client_task_done(t["task_id"], value)
+            self.emit("response.event", delegation_id=t["delegation_id"], event={"type": "response.completed", "response": {"id": t["response_id"], "status": "completed", "output": []}})
+        if done and not [c for c in self.pending if c in self.results]:
+            return
         if not self.pending:
             raise Rejected("no_pending_response", "no tool call is waiting for a result")
         missing = [c for c in self.pending if c not in self.results]
@@ -249,8 +295,13 @@ class LiveSession:
         self.rate = parse_format(s)
         tools, extra = parse_tools(s)
         self.ext = dict(s.get("speakrail") or {})
-        if unknown := set(self.ext) - {"default_tools", "playback_ack", "events"}:
+        if unknown := set(self.ext) - {"default_tools", "playback_ack", "events", "async_tools"}:
             raise Rejected("unknown_parameter", f"unknown speakrail options: {sorted(unknown)}", "session.speakrail")
+        async_tools = self.ext.get("async_tools") or []
+        if not isinstance(async_tools, list) or not all(isinstance(n, str) for n in async_tools):
+            raise Rejected("invalid_parameter", "async_tools is a list of function tool names", "session.speakrail.async_tools")
+        if missing := set(async_tools) - {t["name"] for t in tools}:
+            raise Rejected("invalid_parameter", f"async_tools names tools that are not declared: {sorted(missing)}", "session.speakrail.async_tools")
         instructions = "\n".join(x for x in (str(s.get("instructions") or ""), extra) if x)
         if not await claim(self):
             raise Rejected("session_busy", BUSY_MESSAGE)
@@ -259,7 +310,9 @@ class LiveSession:
             self.entered = True
         self.down = Downsampler() if self.rate == 24000 else None
         self.pacer = Pacer(self.send_audio, self.rate, on_first=self.first_audio)
-        self.sess = self.make_session(self.on_harness, tools=tools, default_tools=bool(self.ext.get("default_tools")), instructions=instructions, run_client_tool=self.run_client_tool)
+        background = {"async_tools": async_tools, "start_client_task": self.start_client_task, "cancel_client_task": self.cancel_client_task} if async_tools else {}
+        self.sess = self.make_session(self.on_harness, tools=tools, default_tools=bool(self.ext.get("default_tools")), instructions=instructions,
+                                      run_client_tool=self.run_client_tool, **background)
         await self.sess.start()
         self.resource = {"id": self.id, "expires_at": int(time.time()) + SESSION_SECONDS, "model": s["model"], "status": "active",
                          "audio": {"format": {"type": "audio/pcm", "rate": self.rate}},
@@ -309,6 +362,9 @@ class LiveSession:
                 self.on_item_create(m, eid)
             elif kind == "response.create":
                 self.on_response_create()
+            elif kind == "speakrail.interrupt":
+                if hasattr(self.sess, "interrupt"):
+                    self.sess.interrupt("client interrupt")
             elif kind == "speakrail.played":
                 self.sess.note_play_start(int(m["utt"]), float(m.get("delay_ms", 0)))
             elif kind in ("session.update", "session.thinking.append", "session.commentary.append", "session.instructions.append", "decision.create", "decision.item.create", "decision.item.delete", "output_audio.fixture.play"):

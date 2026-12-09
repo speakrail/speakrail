@@ -102,6 +102,46 @@ RESET_ASKED_RE = re.compile(r"\b(reset|start over|start fresh|fresh start|wipe|c
 RESET_ASK_S = 120.0                  # a request to confirm is valid this long
 
 
+class ClientTasks:
+    """the API client's background tasks (MicroCfg.client_async_tools): ids v1, v2, ... as the model sees them, in the shape of
+    the harness's own background tools, so task_status and cancel_task cover them too"""
+    PREFIX = "v"
+
+    def __init__(self, on_cancel=None):
+        self.on_cancel = on_cancel
+        self.tasks: dict[str, dict] = {}
+        self.n = 0
+
+    def start(self, name: str, args: dict) -> str:
+        self.n += 1; tid = f"{self.PREFIX}{self.n}"
+        self.tasks[tid] = {"task_id": tid, "kind": name, "status": "running", "t0": time.monotonic(), "args": args}
+        return tid
+
+    def finish(self, tid: str, result: dict):
+        """-> the task, now done or failed, or None when it is not running"""
+        t = self.tasks.get(str(tid))
+        if t is None or t["status"] != "running": return None
+        t["status"] = "failed" if "error" in result else "done"
+        t["elapsed_s"] = round(time.monotonic() - t["t0"], 1)
+        return t
+
+    def status_list(self):
+        now = time.monotonic()
+        return [{"task_id": t["task_id"], "kind": t["kind"], "status": t["status"],
+                 "elapsed_s": t.get("elapsed_s", round(now - t["t0"]))} for t in self.tasks.values()]
+
+    def cancel(self, task_id) -> dict:
+        t = self.tasks.get(str(task_id))
+        if t is None: return {"error": "not found"}
+        if t["status"] != "running": return {"error": "already done"}
+        t["status"] = "cancelled"; t["elapsed_s"] = round(time.monotonic() - t["t0"], 1)
+        if self.on_cancel: self.on_cancel(t["task_id"])
+        return {"ok": True}
+
+    def close(self):
+        pass
+
+
 @dataclass
 class MicroCfg:
     url: str = "http://127.0.0.1:8001/v1/completions"
@@ -140,6 +180,10 @@ class MicroCfg:
     tools: bool = True               # declare the local tools (tools.LOCAL_TOOLS)
     client_tools: list = field(default_factory=list)   # {name, description, parameters}, run by the API client. A name here replaces ours
     client_tool_runner: object = None   # async (name, args) -> result
+    client_async_tools: list = field(default_factory=list)   # client tools that run in the background: the call returns a
+                                     # task_id at once and the result arrives later as an async result (ask_frontier's shape)
+    client_task_starter: object = None  # (name, args, task_id) -> None: hand the call to the API client
+    client_task_canceller: object = None   # task_id -> None: tell the API client the task was cancelled
     instructions: str = ""           # the API client's own, after the turn-taking sentences, which stay in charge
     persona: str = "nova"
     claude: bool = False             # declare claude_code (+ task_status / cancel_task): tasks for Claude Code on this
@@ -285,6 +329,11 @@ class MicroSession(Session):
         if self.client_tool_names:
             tools = [d for d in tools if d["function"]["name"] not in self.client_tool_names]
             tools += [P.tool_declaration(t["name"], {"description": t.get("description", ""), "parameters": t.get("parameters") or {}}) for t in self.m.client_tools]
+        self.ctasks = None                    # the API client's background tasks (client_async_tools)
+        if set(self.m.client_async_tools) & self.client_tool_names:
+            self.ctasks = ClientTasks(self.m.client_task_canceller)
+            if not (self.m.claude or self.m.frontier):
+                tools += [P.tool_declaration("task_status", CAT["task_status"]), P.tool_declaration("cancel_task", CAT["cancel_task"])]
         self.toolbox = ToolBox(None)
         self.user_rules = self.m.instructions   # standing instructions (end of the system prompt): from the API client, or given with reset_chat
         self.reset_ask: dict | None = None  # reset_chat asked for confirmation: {t, utt, instructions}
@@ -1280,6 +1329,16 @@ class MicroSession(Session):
 
     async def _run_tool(self, R: Reply, name: str, args: dict):
         tr = R.turn
+        if name in self.client_tool_names and self.ctasks is not None and name in self.m.client_async_tools:
+            while R.held:                                     # a speculative reply starts a task only once adopted
+                await asyncio.sleep(0.02)
+            self.counters["tools"] += 1
+            tid = self.ctasks.start(name, args)
+            self.m.client_task_starter(name, args, tid)
+            result = {"task_id": tid}
+            self.send({"type": "tool", "turn": tr.id, "name": name, "args": args, "result": result, "t": self._rel(), "ms": 0, "client": True})
+            self._line(f"    TOOL {name}{json.dumps(args, ensure_ascii=False)} -> {json.dumps(result)}  (client, background)")
+            return result
         if name in self.client_tool_names:
             while R.held:                                     # a speculative reply calls out only once adopted (a discard cancels this)
                 await asyncio.sleep(0.02)
@@ -1291,7 +1350,7 @@ class MicroSession(Session):
         if name == RESET_TOOL and self.m.tools and self.m.reset_tool:
             return await self._reset_tool(R, args)
         if (name == CLAUDE_TOOL and self.claude is not None) or (name == FRONTIER_TOOL and self.frontier is not None) or \
-                (name in ("task_status", "cancel_task") and (self.claude is not None or self.frontier is not None)):
+                (name in ("task_status", "cancel_task") and (self.claude is not None or self.frontier is not None or self.ctasks is not None)):
             return await self._task_tool(R, name, args)
         if name in LOCAL_TOOLS and self.m.tools:
             if name in STATEFUL_TOOLS:                            # a speculative reply writes only once adopted
@@ -1323,6 +1382,7 @@ class MicroSession(Session):
     # ------------------------------------------------------------------ background tasks: claude_code, ask_frontier 
     def _registry(self, task_id):
         tid = str(task_id or "")
+        if tid.startswith(ClientTasks.PREFIX): return self.ctasks
         return self.claude if tid.startswith("c") else self.frontier if tid.startswith("f") else None
 
     async def _task_tool(self, R: Reply, name: str, args: dict):
@@ -1358,7 +1418,25 @@ class MicroSession(Session):
 
     def _all_tasks(self):
         out = self.claude.status().get("tasks", []) if self.claude is not None else []
-        return out + (self.frontier.status_list() if self.frontier is not None else [])
+        return out + (self.frontier.status_list() if self.frontier is not None else []) + \
+            (self.ctasks.status_list() if self.ctasks is not None else [])
+
+    def client_task_done(self, task_id: str, result: dict) -> bool:
+        """the API client's result for one of its background tasks -> whether it was taken (a cancelled or unknown task's is not)"""
+        if self.ctasks is None or self.closed: return False
+        t = self.ctasks.finish(task_id, result)
+        if t is None: return False
+        result = {**result, "task_id": task_id}
+        self.send({"type": "tool", "turn": None, "name": t["kind"], "args": {"task_id": task_id}, "result": result, "t": self._rel(),
+                   "ms": round(t["elapsed_s"] * 1000), "store": {}, "client": True})
+        self._line(f"    ({t['kind']} task {task_id} finished: {json.dumps(result, ensure_ascii=False)[:300]})")
+        self._push([("async", t["kind"], result)])
+        return True
+
+    def interrupt(self, why: str = "interrupt"):
+        """the client's interrupt: the reply being spoken stops, as the page's Interrupt button does"""
+        self.counters["barge_ins"] += 1
+        self._cancel_reply(why)
 
     def _task_done(self, name, tid, result):
         reg = self.claude if name == CLAUDE_TOOL else self.frontier
