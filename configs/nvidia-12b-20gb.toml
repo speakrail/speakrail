@@ -110,6 +110,6 @@ sha256 = "cea2cc956b76af496c85637a6fb87a7ed8f53e028729e8c92db0d698908af6ec"
 
 [evidence]
 machine = "NVIDIA GeForce RTX 3080, Linux"
-date = "2026-12-27"
+date = "2026-12-28"
 tapes = "speakrail verify 0.2.0: 5 synthetic tapes, 28 of 28 checks, 14 replies"
-last_word_to_ear_ms = "1220/1720"
+last_word_to_ear_ms = "1220/1710"
