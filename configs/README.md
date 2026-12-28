@@ -19,6 +19,7 @@ Replies are greedy and decisions have no bias unless a config says otherwise. Th
 |---|---|---|---|---|
 | `mac-e4b` | Apple Silicon, 16 GB and up | E4B on MLX, Voxtral q4, Pocket on the CPU | 10.7 GB | 954/1351 ms |
 | `nvidia-12b-24gb` | NVIDIA, 24 GB and up | 12B, Voxtral q8, Breeze (non-commercial) | 22.9 GB | 736/1327 ms |
+| `nvidia-12b-20gb` | NVIDIA, 20 GB and up | 12B, Voxtral q8, Pocket on the CPU, 16k context | 18.7 GB | 1220/1720 ms |
 | `nvidia-e4b-16gb` | NVIDIA, 16 GB and up | E4B with its per-layer embeddings in host memory and a 128k context, Voxtral q8, Pocket on the CPU | 13.8 GB | 537/1130 ms |
 | `nvidia-12b-24gb-highctx` (experimental) | NVIDIA, 24 GB and up | 12B with a 128k context, Voxtral q8, Pocket on the CPU: a worse voice for eight times the context | 22.7 GB | 576/1463 ms (2 recordings) |
 | `nvidia-qwen4-24gb` (experimental) | NVIDIA, 24 GB and up, about 40 GB of RAM | Qwen4-35B-A3B prompted to talk (no training), with the tools and web search, on Strata; Voxtral q4, Pocket on the CPU | 22.7 GB | 700 ms p50 (1 recording) |

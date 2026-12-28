@@ -1,0 +1,115 @@
+# nvidia-12b-24gb-highctx, fitted to one 20 GB card (RTX 3080 20 GB, headless, nothing else on it).
+#
+# What changes from the 24 GB configs:
+# - Pocket speaks on the CPU, as in nvidia-12b-24gb-highctx: Breeze's 5.1 GiB on the GPU is what put the
+#   12B at 22.9 GB and out of reach of a 20 GB card.
+# - The context is 16k (the context the 12B was benchmarked at), not 128k: the 20 GB card cannot hold
+#   both Breeze and the 12B, and 16k is about 30 minutes of conversation at the 500 tokens a minute the
+#   test recordings grow by.
+# - Voxtral stays q8, as in nvidia-12b-24gb: with a short context there is room for the better recognizer.
+# - gpu_share 0.60: about 12.0 GiB of the 20 GB card: weights and graphs 10.5, KV cache 1.5, which holds
+#   about 28k tokens (1.7 x the context).
+#
+# notes = false: with notes on, a 3080 (37 tok/s measured, notes budgeted for 75) made two verify runs (27 of 28 each:
+# one recognizer mishearing, one premature reply off a mid-sentence pause); with notes off the same tapes passed 28 of 28.
+#
+# Replies are greedy and decisions have no bias, as this checkpoint was benchmarked.
+name = "nvidia-12b-20gb"
+status = "tested"
+description = "Gemma 12B on vLLM, Voxtral q8, Pocket on the CPU, 16k context, on one 20 GB NVIDIA GPU"
+platform = "cuda"
+priority = 12
+memory_peak_gib = 18.7    # measured by speakrail verify: 18.69 at the peak, all processes, headless card
+disk_gib = 16.0          # the models; the images are another 35 GB
+
+[engines]
+asr = "asr/audiocpp-docker"
+tts = "tts/pocket-docker"
+llm = "llm/vllm-docker"
+
+[harness]
+tokenizer_dir = "${models}/speakrail-gemma/tokenizer"
+voice = "jane"            # one of Pocket's built-in voices
+llm_lora = "speakrail"
+llm_base_model = "speakrail-base"
+turn_k = 1                # all_ant80 was benchmarked at K=1
+spec = true
+ant4 = ""                 # on audio.cpp its confirming peek collides with the LLM and TTS starting: 936/1477 ms to the ear with it, 731/1302 without
+peek_frames = 10          # the best of the 10-19 A/B on 12B: 82 ms to the ear over 8
+notes = false             # notes compete with turn-taking on a 37 tok/s card (budgeted for 75); off for a 3080
+tool_hold_ms = 300
+
+[params."asr/audiocpp-docker"]
+gguf_file = "voxtral-mini-4b-realtime-2602-q8_0.gguf"
+
+[params."llm/vllm-docker"]
+model_dir = "speakrail-gemma/model"
+adapter_dir = "speakrail-gemma/adapter"
+max_model_len = "16384"
+gpu_share = "0.60"       # about 12.0 GiB on a 20 GB card
+
+[run]
+phrase_cache = true
+
+[[download]]
+repo = "speakrail/speakrail-voxtral-realtime-2602-turnhead-2611"    # the all_ant80 head
+revision = "f0cfe64e4941c95d3cac650bd7773ea0f75b284c"
+include = ["turn_head.vxth", "turn_head.vxth.json"]
+to = "turn_head"
+
+[[download]]
+repo = "audio-cpp/audio.cpp-gguf"
+revision = "e36610ac69b5262e914a52635324050bee8f1ad2"
+from = "Voxtral-Mini-4B-Realtime-2602-GGUF"
+include = ["voxtral-mini-4b-realtime-2602-q8_0.gguf"]
+to = "voxtral"
+
+[[download]]
+repo = "audio-cpp/audio.cpp-gguf"
+revision = "661a224e9d9adbd49c01626f85e426f5f425d771"               # the model file has changed since; this is the one measured
+from = "PocketTTS-GGUF/english"
+include = ["pocket-tts-english-q8_0.gguf", "embeddings/jane.safetensors"]
+to = "pocket/english"
+
+[[download]]                  # Google's weights, which we don't re-host; [[patch]] writes our rows into them
+repo = "google/gemma-4-12B-it-qat-w4a16-ct"
+revision = "1d2c2d7f2466070e69d6fb3fd5ce9a7d75f2f6ee"
+include = ["config.json", "generation_config.json", "processor_config.json", "model.safetensors"]
+to = "speakrail-gemma/model"
+
+[[download]]                  # v5 s2376
+repo = "speakrail/gemma-4-12B-it-qat-Speakrail"
+revision = "f1004b2763dafee266f108bb2f5167554b984c48"
+include = ["adapter_model.safetensors", "adapter_config.json"]
+to = "speakrail-gemma/adapter"
+
+[[download]]
+repo = "speakrail/gemma-4-12B-it-qat-Speakrail"
+revision = "f1004b2763dafee266f108bb2f5167554b984c48"
+include = ["token_rows.safetensors"]
+to = "speakrail-gemma"
+
+[[download]]
+repo = "speakrail/gemma-4-12B-it-qat-Speakrail"
+revision = "f1004b2763dafee266f108bb2f5167554b984c48"
+from = "tokenizer"
+include = ["*"]
+to = "speakrail-gemma/tokenizer"
+
+[[download]]                  # vLLM serves the model folder, so it needs the same tokenizer
+repo = "speakrail/gemma-4-12B-it-qat-Speakrail"
+revision = "f1004b2763dafee266f108bb2f5167554b984c48"
+from = "tokenizer"
+include = ["*"]
+to = "speakrail-gemma/model"
+
+[[patch]]
+weights = "speakrail-gemma/model/model.safetensors"
+rows = "speakrail-gemma/token_rows.safetensors"
+sha256 = "cea2cc956b76af496c85637a6fb87a7ed8f53e028729e8c92db0d698908af6ec"
+
+[evidence]
+machine = "NVIDIA GeForce RTX 3080, Linux"
+date = "2026-12-27"
+tapes = "speakrail verify 0.2.0: 5 synthetic tapes, 28 of 28 checks, 14 replies"
+last_word_to_ear_ms = "1220/1720"
